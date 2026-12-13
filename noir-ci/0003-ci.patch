@@ -1,0 +1,92 @@
+diff --git a/scripts/build-bootstraps.sh b/scripts/build-bootstraps.sh
+--- a/scripts/build-bootstraps.sh
++++ b/scripts/build-bootstraps.sh
+@@ -33,7 +33,7 @@
+ TERMUX_BUILT_DEBS_DIRECTORY="$TERMUX_PACKAGES_DIRECTORY/output"
+ TERMUX_BUILT_PACKAGES_DIRECTORY="/data/data/.built-packages"
+ 
+-IGNORE_BUILD_SCRIPT_NOT_FOUND_ERROR=1
++IGNORE_BUILD_SCRIPT_NOT_FOUND_ERROR=0
+ FORCE_BUILD_PACKAGES=0
+ 
+ # A list of packages to build
+@@ -47,7 +47,7 @@
+ declare -a EXTRACTED_PACKAGES=()
+ 
+ # A list of options to pass to build-package.sh
+-declare -a BUILD_PACKAGE_OPTIONS=()
++declare -a BUILD_PACKAGE_OPTIONS=("-C")
+ 
+ # Check for some important utilities that may not be available for
+ # some reason.
+@@ -246,7 +246,7 @@
+ 		zip -r9 "${BOOTSTRAP_TMPDIR}/bootstrap-${1}.zip" ./*
+ 	)
+ 
+-	mv -f "${BOOTSTRAP_TMPDIR}/bootstrap-${1}.zip" "$TERMUX_PACKAGES_DIRECTORY/"
++	mv -f "${BOOTSTRAP_TMPDIR}/bootstrap-${1}.zip" "$TERMUX_BUILT_DEBS_DIRECTORY/" || exit 1
+ 
+ 	echo "[*] Finished successfully (${1})."
+ 
+diff --git a/scripts/properties.sh b/scripts/properties.sh
+--- a/scripts/properties.sh
++++ b/scripts/properties.sh
+@@ -2226,7 +2226,7 @@
+ # Misc
+ ###
+ 
+-TERMUX_CLEANUP_BUILT_PACKAGES_THRESHOLD="$(( 5 * 1024 ** 3 ))" # 5 GiB
++TERMUX_CLEANUP_BUILT_PACKAGES_THRESHOLD="$(( 15 * 1024 ** 3 ))" # 15 GiB
+ __termux_build_props__add_variables_validator_actions "TERMUX_CLEANUP_BUILT_PACKAGES_THRESHOLD" "unsigned_int"
+ 
+ # Path to CGCT tools
+diff --git a/scripts/build/termux_step_cleanup_packages.sh b/scripts/build/termux_step_cleanup_packages.sh
+--- a/scripts/build/termux_step_cleanup_packages.sh
++++ b/scripts/build/termux_step_cleanup_packages.sh
+@@ -6,7 +6,7 @@
+ 	local -a TERMUX_PACKAGES_DIRECTORIES
+ 
+ 	# Extract available disk space in bytes
+-	AVAILABLE="$(df "$TERMUX_TOPDIR" | awk 'NR==2 {print $4 * 1024}')"
++	AVAILABLE="$(df "$TERMUX_TOPDIR" | awk 'NR==2 {printf "%.0f", $4 * 1024}')"
+ 
+ 	# No need to cleanup if there is enough disk space
+ 	(( AVAILABLE <= TERMUX_CLEANUP_BUILT_PACKAGES_THRESHOLD )) || return 0
+diff --git a/packages/nano/build.sh b/packages/nano/build.sh
+--- a/packages/nano/build.sh
++++ b/packages/nano/build.sh
+@@ -3,7 +3,7 @@
+ TERMUX_PKG_LICENSE="GPL-3.0"
+ TERMUX_PKG_MAINTAINER="@termux"
+ TERMUX_PKG_VERSION="9.3"
+-TERMUX_PKG_SRCURL="https://nano-editor.org/dist/latest/nano-$TERMUX_PKG_VERSION.tar.xz"
++TERMUX_PKG_SRCURL="https://ftp.gnu.org/gnu/nano/nano-$TERMUX_PKG_VERSION.tar.xz"
+ TERMUX_PKG_SHA256=a9affc52c9596ee0682bcdd4ceb3c0b235eb221d83d733dfd9b0dff45897cb0d
+ TERMUX_PKG_AUTO_UPDATE=true
+ TERMUX_PKG_DEPENDS="libandroid-support, ncurses, libmagic"
+diff --git a/packages/termux-tools/build.sh b/packages/termux-tools/build.sh
+--- a/packages/termux-tools/build.sh
++++ b/packages/termux-tools/build.sh
+@@ -5,7 +5,7 @@
+ TERMUX_PKG_GENERATE_REPOLOGY_METADATA=false
+ TERMUX_PKG_VERSION="1.46.0+really1.45.0"
+ TERMUX_PKG_REVISION=2
+-TERMUX_PKG_SRCURL=https://github.com/termux/termux-tools/archive/refs/tags/v1.45.0.tar.gz
++TERMUX_PKG_SRCURL="file://$TERMUX_SCRIPTDIR/noir/termux-tools-v1.45.0.tar.gz"
+ TERMUX_PKG_SHA256=1ae29b1b875d95cc626dae323b45a2ace759969862d96094b2fa6d13bffe20d2
+ TERMUX_PKG_ESSENTIAL=true
+ #TERMUX_PKG_AUTO_UPDATE=true
+@@ -56,6 +56,13 @@
+ 	autoreconf -vfi
+ }
+ 
++termux_step_post_configure() {
++	python3 -B "$TERMUX_SCRIPTDIR/noir/tests/check_paths.py" --app com.noir.terminal \
++		--makefile "$TERMUX_PKG_BUILDDIR/scripts/Makefile" || return 1
++	mkdir -p "$TERMUX_OUTPUT_DIR" || return 1
++	cp "$TERMUX_PKG_BUILDDIR/scripts/Makefile" "$TERMUX_OUTPUT_DIR/noir-tools.Makefile" || return 1
++}
++
+ termux_step_post_make_install() {
+ 	TERMUX_PKG_CONFFILES="$(cat "$TERMUX_PKG_BUILDDIR/conffiles")"
+ }

@@ -1,0 +1,75 @@
+name: NOIR Bootstrap ARM64 Stage 3
+'on':
+  workflow_dispatch:
+    inputs:
+      build_bootstrap:
+        description: 'Собрать пакет и Bootstrap после проверок'
+        type: boolean
+        default: false
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: noir-bootstrap-stage-3
+  cancel-in-progress: false
+jobs:
+  arm64:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Start
+        run: mkdir logs && date -u > logs/start.txt
+      - name: Checkout verification kit
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          path: kit
+          persist-credentials: false
+      - name: Verify kit
+        run: cd kit && sha256sum --strict -c noir-ci/SHA256SUMS && python3 -B noir-ci/workflow_test.py
+      - name: Checkout clean package tree
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          repository: termux/termux-packages
+          ref: 983a24a5a4c99d1626bbccf29dd86ab4cd804405
+          path: packages
+          persist-credentials: false
+      - name: Verify sources and patches
+        run: bash kit/noir-ci/phase.sh prepare
+        timeout-minutes: 12
+      - name: Build termux-tools and dependencies
+        if: inputs.build_bootstrap
+        run: bash kit/noir-ci/phase.sh tools
+      - name: Verify deb
+        if: inputs.build_bootstrap
+        run: bash kit/noir-ci/phase.sh deb
+        timeout-minutes: 5
+      - name: Build bootstrap
+        if: inputs.build_bootstrap
+        run: bash kit/noir-ci/phase.sh bootstrap
+      - name: Verify candidate
+        if: inputs.build_bootstrap
+        run: bash kit/noir-ci/phase.sh verify
+        timeout-minutes: 10
+      - name: Upload verified candidate
+        if: success() && inputs.build_bootstrap
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: noir-arm64-r2-${{ github.run_id }}-${{ github.run_attempt }}
+          path: candidate/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+      - name: Record status
+        if: always()
+        run: echo "${{ job.status }}" > logs/status.txt
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: noir-logs-r2-${{ github.run_id }}-${{ github.run_attempt }}
+          path: logs/
+          if-no-files-found: error
+          retention-days: 7
