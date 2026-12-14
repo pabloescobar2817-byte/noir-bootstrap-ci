@@ -49,13 +49,13 @@ case "$phase" in
         # Полный вывод доступен в консоли Actions. В артефакт идут только события сборки.
         timeout --kill-after=60s "$remaining" ./scripts/run-docker.sh bash \
             /home/builder/termux-packages/noir/container.sh "$phase" 2>&1 |
-            awk -v log="$log" '{
+            awk -v journal_file="$log" '{
                 print; fflush()
                 if ($0 ~ /^\[\*\] (Building |Extracting |Creating |Finished successfully )/ ||
                     $0 ~ /^Failed to build package / || $0 ~ /^termux - building / ||
                     $0 ~ /^termux - finished building / || $0 ~ /^Processing package /) {
                     if ($0 !~ /[\/@:=%]/ && length($0)<220) {
-                        print strftime("%FT%TZ",systime(),1), $0 >> log; fflush(log)
+                        print strftime("%FT%TZ",systime(),1), $0 >> journal_file; fflush(journal_file)
                     }
                 }
             }'
