@@ -1,0 +1,81 @@
+name: NOIR termux-tools r2 ARM64 Stage 7
+'on':
+  push:
+    branches:
+      - stage7/termux-tools-r2
+permissions:
+  contents: read
+concurrency:
+  group: noir-standalone-tools-stage-7
+  cancel-in-progress: false
+jobs:
+  arm64:
+    if: github.repository == 'pabloescobar2817-byte/noir-bootstrap-ci' && github.ref == 'refs/heads/stage7/termux-tools-r2' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Start
+        run: mkdir logs && date -u > logs/start.txt
+      - name: Checkout verification kit
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          path: kit
+          persist-credentials: false
+      - name: Verify kit
+        run: cd kit && sha256sum --strict -c noir-ci/SHA256SUMS && python3 -B noir-ci/workflow_test.py
+      - name: Checkout clean package tree
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          repository: termux/termux-packages
+          ref: 983a24a5a4c99d1626bbccf29dd86ab4cd804405
+          path: packages
+          persist-credentials: false
+      - name: Verify sources and patches
+        run: bash kit/noir-ci/phase.sh prepare
+        timeout-minutes: 12
+      - name: Build termux-tools and dependencies only
+        run: |
+          set -euo pipefail
+          [[ $RUNNER_ENVIRONMENT = github-hosted && $RUNNER_OS = Linux && $RUNNER_ARCH = X64 ]]
+          [[ $GITHUB_EVENT_NAME = push && $GITHUB_REF = refs/heads/stage7/termux-tools-r2 ]]
+          [[ $(git -C kit rev-parse HEAD) = "$GITHUB_SHA" ]]
+          cd packages
+          [[ ! -e output && ! -e ../verified ]]
+          sha256sum --strict -c ../kit/noir-ci/after.sha256
+          cmp noir/container.sh ../kit/noir-ci/container.sh
+          (cd noir && sha256sum --strict -c patches/SHA256SUMS)
+          export CONTAINER_NAME="noir-tools-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          if docker container inspect "$CONTAINER_NAME" >/dev/null 2>&1; then exit 1; fi
+          export TERMUX_BUILDER_IMAGE_NAME=ghcr.io/termux/package-builder@sha256:670ab362bcc1d35872370544e2df3d413fb227c9ac15bbb28caa88eb65938dd8
+          timeout 15m docker pull "$TERMUX_BUILDER_IMAGE_NAME"
+          timeout --kill-after=60s 50m ./scripts/run-docker.sh bash /home/builder/termux-packages/noir/container.sh tools
+      - name: Verify and stage standalone deb
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          cd packages
+          [[ ! -e output/bootstrap-aarch64.zip ]]
+          sha256sum --strict -c ../kit/noir-ci/after.sha256
+          cmp noir/container.sh ../kit/noir-ci/container.sh
+          (cd noir && sha256sum --strict -c patches/SHA256SUMS)
+          python3 -B ../kit/noir-ci/audit.py deb
+          sha256sum --strict -c ../logs/termux-tools.sha256
+          deb='termux-tools_1.46.0+really1.45.0-2_aarch64.deb'
+          mkdir ../verified
+          cp -- "output/$deb" ../verified/
+          cmp "output/$deb" "../verified/$deb"
+          cd ../verified
+          sha256sum "$deb" > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - name: Upload verified deb
+        if: success()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: noir-termux-tools-r2-${{ github.run_id }}-${{ github.run_attempt }}
+          path: verified/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
