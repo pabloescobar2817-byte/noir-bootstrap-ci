@@ -48,15 +48,7 @@ jobs:
         working-directory: packages
         run: |
           set -o pipefail
-          mkdir verified
-          shopt -s nullglob
-          for package in output/*.deb; do
-            case "$(dpkg-deb -f "$package" Package)" in
-              libandroid-shmem|libtalloc|proot|proot-distro) cp "$package" verified/ ;;
-              libtalloc-static) printf '%s\n' 'Development archive excluded' ;;
-              *) printf '%s\n' 'Unexpected package from builder'; exit 1 ;;
-            esac
-          done
+          bash ../kit/noir-proot/collect.sh output verified
           python3 -B ../kit/noir-proot/audit.py verified | tee ../logs/audit.txt
           (cd verified && sha256sum --strict -c SHA256SUMS)
       - name: Store verified packages
