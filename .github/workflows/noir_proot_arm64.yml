@@ -1,0 +1,80 @@
+name: NOIR PRoot ARM64 testing
+on:
+  push:
+    branches:
+      - testing/proot-noir-arm64
+    paths:
+      - '.github/workflows/noir_proot_arm64.yml'
+      - 'noir-proot/**'
+permissions:
+  contents: read
+concurrency:
+  group: noir-proot-arm64-testing
+  cancel-in-progress: false
+jobs:
+  packages:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          path: kit
+          persist-credentials: false
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          repository: termux/termux-packages
+          ref: 983a24a5a4c99d1626bbccf29dd86ab4cd804405
+          path: packages
+          persist-credentials: false
+      - name: Apply pinned NOIR recipes
+        working-directory: packages
+        run: |
+          (cd ../kit/noir-proot && sha256sum --strict -c SHA256SUMS)
+          bash ../kit/noir-proot/prepare.sh ../kit/noir-proot
+      - name: Build four deb packages in the pinned NOIR builder
+        working-directory: packages
+        env:
+          TERMUX_BUILDER_IMAGE_NAME: ghcr.io/termux/package-builder@sha256:670ab362bcc1d35872370544e2df3d413fb227c9ac15bbb28caa88eb65938dd8
+        run: |
+          export CONTAINER_NAME="noir-proot-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          mkdir ../logs
+          (printf 'noir_ci_commit=%s\n' "$GITHUB_SHA"
+           printf 'package_tree=%s\n' "$(git rev-parse HEAD)"
+           printf 'builder=%s\n' "$TERMUX_BUILDER_IMAGE_NAME") > ../logs/provenance.txt
+          docker pull "$TERMUX_BUILDER_IMAGE_NAME"
+          set -o pipefail
+          ./scripts/run-docker.sh bash /home/builder/termux-packages/noir-proot-build.sh 2>&1 | tee ../logs/build.txt
+      - name: Audit files, dependencies and ARM64 ELF
+        working-directory: packages
+        run: |
+          set -o pipefail
+          mkdir verified
+          shopt -s nullglob
+          for package in output/*.deb; do
+            case "$(dpkg-deb -f "$package" Package)" in
+              libandroid-shmem|libtalloc|proot|proot-distro) cp "$package" verified/ ;;
+              libtalloc-static) printf '%s\n' 'Development archive excluded' ;;
+              *) printf '%s\n' 'Unexpected package from builder'; exit 1 ;;
+            esac
+          done
+          python3 -B ../kit/noir-proot/audit.py verified | tee ../logs/audit.txt
+          (cd verified && sha256sum --strict -c SHA256SUMS)
+      - name: Store verified packages
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: noir-proot-arm64-${{ github.run_id }}
+          path: |
+            packages/verified/*.deb
+            packages/verified/SHA256SUMS
+            logs/provenance.txt
+            logs/audit.txt
+          if-no-files-found: error
+          retention-days: 7
+      - name: Store logs
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: noir-proot-logs-${{ github.run_id }}
+          path: logs/
+          if-no-files-found: warn
+          retention-days: 7

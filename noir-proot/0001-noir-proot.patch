@@ -1,0 +1,146 @@
+diff --git a/scripts/properties.sh b/scripts/properties.sh
+--- a/scripts/properties.sh
++++ b/scripts/properties.sh
+@@ -464,7 +464,7 @@
+ #
+ # Default value: `com.termux`
+ ##
+-TERMUX_APP__PACKAGE_NAME="com.termux"
++TERMUX_APP__PACKAGE_NAME="com.noir.terminal"
+ TERMUX_APP_PACKAGE="$TERMUX_APP__PACKAGE_NAME" # Deprecated alternative variable for `TERMUX_APP__PACKAGE_NAME`
+
+ __termux_build_props__add_variables_validator_actions "TERMUX_APP__PACKAGE_NAME" "app_package_name"
+diff --git a/packages/proot/build.sh b/packages/proot/build.sh
+--- a/packages/proot/build.sh
++++ b/packages/proot/build.sh
+@@ -3,9 +3,10 @@
+ TERMUX_PKG_DESCRIPTION="Emulate chroot, bind mount and binfmt_misc for non-root users"
+ TERMUX_PKG_LICENSE="GPL-2.0"
+ TERMUX_PKG_MAINTAINER="Michal Bednarski @michalbednarski"
+-TERMUX_PKG_VERSION="5.1.107.104"
++TERMUX_PKG_VERSION="5.1.107.105"
++TERMUX_PKG_REVISION=1
+ TERMUX_PKG_SRCURL=https://github.com/termux/proot/archive/v${TERMUX_PKG_VERSION}.zip
+-TERMUX_PKG_SHA256=7d4886c519b743afcdb30a0b796038c7bf58ecd3447e9edb517062ba3ca15de8
++TERMUX_PKG_SHA256=d41ccba799f2998b19f13b89cf1bcc756cdd1f264f8d74f41fbf6bcf77990971
+ TERMUX_PKG_AUTO_UPDATE=true
+ TERMUX_PKG_UPDATE_TAG_TYPE="newest-tag"
+ TERMUX_PKG_DEPENDS="libandroid-shmem, libtalloc"
+diff --git a/packages/proot-distro/build.sh b/packages/proot-distro/build.sh
+--- a/packages/proot-distro/build.sh
++++ b/packages/proot-distro/build.sh
+@@ -6,47 +6,73 @@
+ TERMUX_PKG_VERSION="5.11.0"
+ TERMUX_PKG_SRCURL="https://github.com/termux/proot-distro/archive/refs/tags/v${TERMUX_PKG_VERSION}.tar.gz"
+ TERMUX_PKG_SHA256=bbf98ffbcf0f25b8f2d887e2c4780cce91dd2d6aba49e932782e02bfb68a5354
+-# note for regular maintainers of proot-distro: since version 5.1.5, proot-distro
+-# has been detected by termux_step_create_python_debscripts as depending conditionally
+-# on pytest. since termux_step_create_python_debscripts cannot fully resolve conditional
+-# dependencies on its own, the resolution of this dependency is passed off to python-pip
+-# at install-time, which checks it to programmatically
+-# confirm that pytest is not required at runtime.
+-TERMUX_PKG_DEPENDS="proot (>= 5.1.107-71), python, python-pip"
+-TERMUX_PKG_SUGGESTS="bash-completion, termux-api, zsh-completions"
++TERMUX_PKG_REVISION=1
++# Runtime requirements of the SHA-pinned release are empty. Python's minor
++# version must match the NOIR site-packages directory used at build time.
++TERMUX_PKG_DEPENDS="proot (>= 5.1.107-71), python (>= 3.14), python (<< 3.15)"
++TERMUX_PKG_PLATFORM_INDEPENDENT=true
+ TERMUX_PKG_BUILD_IN_SRC=true
+-TERMUX_PKG_PLATFORM_INDEPENDENT=true
+-TERMUX_PKG_AUTO_UPDATE=true
+
+-termux_step_pre_configure() {
+-	termux_setup_python_pip
++termux_step_configure() { :; }
++termux_step_make() { :; }
++
++termux_step_make_install() {
++	local host_python
++	host_python=$(command -v python3) || return 1
++	"$host_python" - "$TERMUX_PKG_SRCDIR" "$TERMUX_PREFIX" "$TERMUX_PYTHON_VERSION" <<'PYTHON'
++import os
++import shutil
++import sys
++import tomllib
++from pathlib import Path
++
++src, prefix = map(Path, sys.argv[1:3])
++minor = sys.argv[3]
++assert str(prefix) == "/data/data/com.noir.terminal/files/usr" and minor == "3.14"
++info = tomllib.loads((src/"pyproject.toml").read_text())
++project = info["project"]
++assert project["version"] == "5.11.0"
++assert project["dependencies"] == []
++assert project["scripts"] == {x: "proot_distro.cli:main" for x in ("proot-distro", "pd")}
++module = src/"proot_distro"
++constants = module/"constants.py"
++default = 'os.environ.get("TERMUX_APP__PACKAGE_NAME", "com.termux")'
++text = constants.read_text()
++assert text.count(default) == 1
++constants.write_text(text.replace(default, default.replace("com.termux","com.noir.terminal")))
++site = prefix/"lib"/("python"+minor)/"site-packages"
++site.mkdir(parents=True, exist_ok=True)
++assert all(not p.is_symlink() and (p.is_dir() or p.suffix in
++           (".py", ".typed", ".bash", ".fish") or p.name == "_proot-distro")
++           for p in module.rglob("*"))
++shutil.copytree(module, site/"proot_distro")
++dist = site/"proot_distro-5.11.0.dist-info"
++dist.mkdir()
++fields = ("Metadata-Version: 2.4\n"
++          "Name: proot-distro\n"
++          "Version: 5.11.0\n"
++          "Requires-Python: >=3.9\n"
++          "License-Expression: GPL-3.0-only\n")
++(dist/"METADATA").write_text(fields)
++(dist/"INSTALLER").write_text("dpkg\n")
++for destination, files in info["tool"]["setuptools"]["data-files"].items():
++    assert destination in ("share/bash-completion/completions",
++                           "share/zsh/site-functions",
++                           "share/fish/vendor_completions.d")
++    target = prefix/destination
++    target.mkdir(parents=True, exist_ok=True)
++    for name in files:
++        assert Path(name).parent == Path("proot_distro/completions")
++        shutil.copyfile(src/name, target/Path(name).name)
++for name in project["scripts"]:
++    entry = prefix/"bin"/name
++    entry.parent.mkdir(parents=True, exist_ok=True)
++    entry.write_text(f"#!{prefix}/bin/python{minor}\n"
++                     "from proot_distro.cli import main\n"
++                     "raise SystemExit(main())\n")
++    entry.chmod(0o700)
++license_dir = prefix/"share/licenses/proot-distro"
++license_dir.mkdir(parents=True, exist_ok=True)
++shutil.copyfile(src/"LICENSE", license_dir/"LICENSE")
++PYTHON
+ }
+-
+-termux_step_create_debscripts() {
+-	local pkgscript
+-	if [ "$TERMUX_PACKAGE_FORMAT" = "pacman" ]; then
+-		pkgscript="postupg"
+-	else
+-		pkgscript="postinst"
+-	fi
+-
+-	cat <<- EOF > ./"$pkgscript"
+-	#!${TERMUX_PREFIX}/bin/bash
+-	msg() {
+-		echo
+-		echo "You are upgrading proot-distro to new major release v5.x"
+-		echo
+-		echo "Information about this release can be obtained through:"
+-		echo
+-		echo "* proot-distro help"
+-		echo "* https://github.com/termux/proot-distro/issues/666"
+-		echo
+-	}
+-	EOF
+-
+-	if [ "$TERMUX_PACKAGE_FORMAT" = "pacman" ]; then
+-		echo '[ -n "$2" ] && [ "$(vercmp "$2" "5.0.0")" -lt 0 ] && msg' >> ./"$pkgscript"
+-	else
+-		echo '[ "$1" = "configure" ] && [ -n "$2" ] && dpkg --compare-versions "$2" lt "5.0.0" && msg' >> ./"$pkgscript"
+-	fi
+-}
