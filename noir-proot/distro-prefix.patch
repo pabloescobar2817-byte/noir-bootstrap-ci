@@ -1,0 +1,32 @@
+--- a/proot_distro/completions/proot-distro.bash
++++ b/proot_distro/completions/proot-distro.bash
+@@ -12 +12 @@
+-        dir="${TERMUX__PREFIX:-/data/data/com.termux/files/usr}/var/lib/proot-distro/containers"
++        dir="${TERMUX__PREFIX:-@TERMUX_PREFIX@}/var/lib/proot-distro/containers"
+@@ -48 +48 @@
+-    local prefix="${TERMUX__PREFIX:-/data/data/com.termux/files/usr}"
++    local prefix="${TERMUX__PREFIX:-@TERMUX_PREFIX@}"
+--- a/proot_distro/completions/_proot-distro
++++ b/proot_distro/completions/_proot-distro
+@@ -18 +18 @@
+-        dir="${TERMUX__PREFIX:-/data/data/com.termux/files/usr}/var/lib/proot-distro/containers"
++        dir="${TERMUX__PREFIX:-@TERMUX_PREFIX@}/var/lib/proot-distro/containers"
+@@ -51 +51 @@
+-    local prefix="${TERMUX__PREFIX:-/data/data/com.termux/files/usr}"
++    local prefix="${TERMUX__PREFIX:-@TERMUX_PREFIX@}"
+--- a/proot_distro/completions/proot-distro.fish
++++ b/proot_distro/completions/proot-distro.fish
+@@ -17 +17 @@
+-            set prefix /data/data/com.termux/files/usr
++            set prefix @TERMUX_PREFIX@
+@@ -60 +60 @@
+-        set prefix /data/data/com.termux/files/usr
++        set prefix @TERMUX_PREFIX@
+--- a/proot_distro/session_command.py
++++ b/proot_distro/session_command.py
+@@ -212 +212 @@
+-        # own /data/data/com.termux and must never see the host's.
++        # own app data directory and must never see the host's.
+@@ -309 +309 @@
+-    host's /data/data/com.termux, so this is never called for it.
++    host's app data directory, so this is never called for it.

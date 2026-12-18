@@ -6,6 +6,7 @@ src=${1:?input directory}
 dest=${2:?new output directory}
 mkdir "$dest"
 for deb in "$src"/*.deb; do
+    [[ -f $deb && ! -L $deb ]] || exit 1
     package=$(dpkg-deb -f "$deb" Package)
     case "$package" in
         libandroid-shmem|libtalloc|proot|proot-distro)

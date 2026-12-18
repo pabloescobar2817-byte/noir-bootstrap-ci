@@ -1,0 +1,5 @@
+--- a/src/cli/cli.c
++++ b/src/cli/cli.c
+@@ -134 +134 @@
+-"It seems that termux-exec is active and is prepending /data/data/com.termux/... to executable paths\n"
++"It seems that termux-exec is active and is prepending the host prefix to executable paths\n"

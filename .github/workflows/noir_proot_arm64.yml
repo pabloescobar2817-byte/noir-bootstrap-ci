@@ -29,29 +29,44 @@ jobs:
       - name: Apply pinned NOIR recipes
         working-directory: packages
         run: |
+          mkdir ../logs
+          exec > >(tee ../logs/prepare.txt) 2>&1
           (cd ../kit/noir-proot && sha256sum --strict -c SHA256SUMS)
           bash ../kit/noir-proot/prepare.sh ../kit/noir-proot
       - name: Build four deb packages in the pinned NOIR builder
         working-directory: packages
+        id: build
         env:
           TERMUX_BUILDER_IMAGE_NAME: ghcr.io/termux/package-builder@sha256:670ab362bcc1d35872370544e2df3d413fb227c9ac15bbb28caa88eb65938dd8
         run: |
           export CONTAINER_NAME="noir-proot-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          mkdir ../logs
           (printf 'noir_ci_commit=%s\n' "$GITHUB_SHA"
            printf 'package_tree=%s\n' "$(git rev-parse HEAD)"
            printf 'builder=%s\n' "$TERMUX_BUILDER_IMAGE_NAME") > ../logs/provenance.txt
-          docker pull "$TERMUX_BUILDER_IMAGE_NAME"
           set -o pipefail
+          docker pull "$TERMUX_BUILDER_IMAGE_NAME" 2>&1 | tee ../logs/image.txt
           ./scripts/run-docker.sh bash /home/builder/termux-packages/noir-proot-build.sh 2>&1 | tee ../logs/build.txt
       - name: Audit files, dependencies and ARM64 ELF
+        id: audit
         working-directory: packages
+        shell: bash
         run: |
-          set -o pipefail
-          bash ../kit/noir-proot/collect.sh output verified
-          python3 -B ../kit/noir-proot/audit.py verified | tee ../logs/audit.txt
-          (cd verified && sha256sum --strict -c SHA256SUMS)
+          set -eo pipefail
+          bash ../kit/noir-proot/verify.sh 2>&1 | tee ../logs/audit.txt
+      - name: Mark unaudited output
+        if: always() && steps.build.outcome != 'skipped' && steps.audit.outcome != 'success'
+        working-directory: packages
+        run: bash ../kit/noir-proot/quarantine.sh output quarantine
+      - name: Store unverified packages for diagnosis only
+        if: always() && steps.build.outcome != 'skipped' && steps.audit.outcome != 'success'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: UNVERIFIED-DO-NOT-INSTALL-noir-proot-${{ github.run_id }}-${{ github.run_attempt }}
+          path: packages/quarantine/
+          if-no-files-found: error
+          retention-days: 7
       - name: Store verified packages
+        if: success() && steps.build.outcome == 'success' && steps.audit.outcome == 'success'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: noir-proot-arm64-${{ github.run_id }}
